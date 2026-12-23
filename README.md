@@ -2,7 +2,8 @@
 
 This is an enhanced Linux/Qt 6 fork of [smcoppola/Entropy-Piano-Tuner-Qt6](https://github.com/smcoppola/Entropy-Piano-Tuner-Qt6) (originally created by Haye Hinrichsen & Christoph Wick, GPLv3), upgraded for modern Ubuntu/PipeWire systems, low-glare piano-stand usability, MQTT humidity telemetry, and 88-key diagnostic CSV reporting.
 
-📖 **Korisničke upute (HR, PDF):** [docs/Entropy_Piano_Tuner_Upute.pdf](docs/Entropy_Piano_Tuner_Upute.pdf)
+📖 **User Guide (English, PDF):** [docs/Entropy_Piano_Tuner_User_Guide.pdf](docs/Entropy_Piano_Tuner_User_Guide.pdf)  
+📖 **Korisničke upute (Hrvatski, PDF):** [docs/Entropy_Piano_Tuner_Upute.pdf](docs/Entropy_Piano_Tuner_Upute.pdf)
 
 ---
 
@@ -72,6 +73,10 @@ json_key=
 
 ---
 
-## License & Attribution
-Licensed under the **GNU General Public License v3.0 (GPLv3)** — see [gpl_v3.md](gpl_v3.md).  
-Original Entropy Piano Tuner by Haye Hinrichsen & Christoph Wick; Qt 6 migration by [smcoppola](https://github.com/smcoppola/Entropy-Piano-Tuner-Qt6).
+## Acknowledgments & License
+
+A huge thank you to the original authors and maintainers who made this project possible:
+- **Haye Hinrichsen** and **Christoph Wick** *(Institute for Physics and Astronomy, University of Würzburg)* — creators of the original **Entropy Piano Tuner** and its remarkable entropy-minimization tuning engine.
+- **[smcoppola](https://github.com/smcoppola/Entropy-Piano-Tuner-Qt6)** — for migrating the codebase to **Qt 6** and keeping the project alive on modern systems.
+
+Licensed under the **GNU General Public License v3.0 (GPLv3)** — see [gpl_v3.md](gpl_v3.md).

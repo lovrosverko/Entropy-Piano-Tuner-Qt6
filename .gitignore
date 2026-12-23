@@ -38,6 +38,7 @@ release/
 debug/
 *.pdf
 !docs/Entropy_Piano_Tuner_Upute.pdf
+!docs/Entropy_Piano_Tuner_User_Guide.pdf
 docs/doxy*
 docs/html*
 docs/latex*
@@ -72,5 +73,6 @@ qrc_*.cpp
 *.7z
 /docs/*
 !/docs/Entropy_Piano_Tuner_Upute.pdf
+!/docs/Entropy_Piano_Tuner_User_Guide.pdf
 /platforms/android/gradle.properties
 /platforms/android/local.properties
