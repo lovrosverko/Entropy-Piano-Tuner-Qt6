@@ -20,6 +20,7 @@
 #ifndef SIGNALANALYZERGROUPBOX_H
 #define SIGNALANALYZERGROUPBOX_H
 
+#include <QCheckBox>
 #include <QLabel>
 
 #include "prerequisites.h"
@@ -36,10 +37,18 @@ public:
 
     void setKey(QString key) {mKeyLabel->setText(key);}
     void setFrequency(QString f) {mFrequencyLabel->setText(f);}
+    void setCentsDeviation(double cents, bool valid);
+    bool isAutoAdvanceEnabled() const { return mAutoAdvanceCheckBox && mAutoAdvanceCheckBox->isChecked(); }
+    void setAutoAdvanceEnabled(bool enabled) { if (mAutoAdvanceCheckBox) mAutoAdvanceCheckBox->setChecked(enabled); }
+
+signals:
+    void autoAdvanceToggled(bool enabled);
 
 private:
     QLabel *mKeyLabel;
+    QLabel *mCentsHudLabel;
     QLabel *mFrequencyLabel;
+    QCheckBox *mAutoAdvanceCheckBox;
 };
 
 #endif // SIGNALANALYZERGROUPBOX_H

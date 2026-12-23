@@ -12,12 +12,10 @@ AudioInterfaceForQt::AudioInterfaceForQt(AudioMode mode, QObject *parent)
       mSettingsPrefix(mode == AudioMode::Input ? "audio/input/"
                                                : "audio/output/"),
       mPCMDevice(this) {
-  // these settings are fixed
-  // mFormat.setCodec("audio/pcm"); // Default in Qt 6
-  mFormat.setSampleFormat(QAudioFormat::Int16);
-
   // default values, these can be changed
-  mFormat.setSampleRate(mode == AudioMode::Input ? 44100 : 22050);
+  mFormat.setSampleFormat(mode == AudioMode::Input ? QAudioFormat::Float
+                                                   : QAudioFormat::Int16);
+  mFormat.setSampleRate(mode == AudioMode::Input ? 48000 : 22050);
   mFormat.setChannelCount(mode == AudioMode::Input ? 1 : 2);
 }
 
@@ -27,34 +25,63 @@ void AudioInterfaceForQt::reinitialize(int samplingRate, int channelCount,
   exit();
 
   mDeviceInfo = deviceInfo;
-  mFormat.setSampleRate(samplingRate);
-  mFormat.setChannelCount(channelCount);
 
-  // only necessary if default settings
-  if (!deviceInfo.isFormatSupported(mFormat)) {
-    LogW("Raw audio format not supported by backend, trying to proceed anyway "
-         "or use preferred.");
-    // mFormat = deviceInfo.nearestFormat(mFormat); // Not available in Qt 6
-    // In Qt 6 we can try to use preferred format if specific one fails, but
-    // usually Int16 PCM is supported.
-
-    if (!deviceInfo.isFormatSupported(mFormat)) {
-      // Try preferred format as fallback
-      QAudioFormat preferred = deviceInfo.preferredFormat();
-      if (preferred.isValid()) {
-        LogW("Using preferred format: rate=%d, channels=%d, format=%d",
-             preferred.sampleRate(), preferred.channelCount(),
-             preferred.sampleFormat());
-        // We only accept if it matches our critical requirements (Int16)
-        if (preferred.sampleFormat() == QAudioFormat::Int16) {
-          mFormat = preferred;
-        }
+  if (mMode == AudioMode::Input) {
+    // Prefer native PipeWire/PulseAudio sample rate (48 kHz / 96 kHz) and
+    // highest supported bit depth (Float / Int32 for 24-bit ADCs, fallback Int16).
+    QAudioFormat preferred = deviceInfo.preferredFormat();
+    int targetRate = samplingRate;
+    if (preferred.isValid() && preferred.sampleRate() >= 44100 &&
+        preferred.sampleRate() <= 96000) {
+      if (samplingRate <= 0 || samplingRate == 44100 ||
+          !deviceInfo.isFormatSupported(mFormat)) {
+        targetRate = preferred.sampleRate();
       }
     }
+    targetRate = std::clamp(targetRate,
+                            std::max(22050, deviceInfo.minimumSampleRate()),
+                            std::min(96000, std::max(48000, deviceInfo.maximumSampleRate())));
 
-    if (mFormat.sampleFormat() != QAudioFormat::Int16) {
-      LogW("Sample format not supported (requires Int16)");
-      // return; // Try to proceed, QAudioSink might convert
+    const QList<QAudioFormat::SampleFormat> formatPriority = {
+        QAudioFormat::Float, QAudioFormat::Int32, QAudioFormat::Int16};
+    const QList<int> channelPriority = {channelCount > 0 ? channelCount : 1, 1,
+                                        preferred.isValid() ? preferred.channelCount() : 2, 2};
+
+    bool found = false;
+    for (int ch : channelPriority) {
+      if (ch <= 0) continue;
+      for (auto sf : formatPriority) {
+        QAudioFormat candidate;
+        candidate.setSampleRate(targetRate);
+        candidate.setChannelCount(ch);
+        candidate.setSampleFormat(sf);
+        if (deviceInfo.isFormatSupported(candidate)) {
+          mFormat = candidate;
+          found = true;
+          break;
+        }
+      }
+      if (found) break;
+    }
+
+    if (!found && preferred.isValid()) {
+      LogW("Falling back to device preferred format: rate=%d, channels=%d, format=%d",
+           preferred.sampleRate(), preferred.channelCount(),
+           int(preferred.sampleFormat()));
+      mFormat = preferred;
+    }
+    LogI("Selected input audio format: rate=%d Hz, channels=%d, sampleFormat=%d",
+         mFormat.sampleRate(), mFormat.channelCount(), int(mFormat.sampleFormat()));
+  } else {
+    mFormat.setSampleRate(samplingRate);
+    mFormat.setChannelCount(channelCount);
+    mFormat.setSampleFormat(QAudioFormat::Int16);
+
+    if (!deviceInfo.isFormatSupported(mFormat)) {
+      QAudioFormat preferred = deviceInfo.preferredFormat();
+      if (preferred.isValid() && preferred.sampleFormat() == QAudioFormat::Int16) {
+        mFormat = preferred;
+      }
     }
   }
 
@@ -106,9 +133,16 @@ void AudioInterfaceForQt::init() {
       mDeviceInfo = QMediaDevices::defaultAudioOutput();
   }
 
-  // get format
+  // get format (for input, prefer native device rate on first launch)
+  int defaultRate = mFormat.sampleRate();
+  if (mMode == AudioMode::Input && !mDeviceInfo.isNull()) {
+    QAudioFormat pref = mDeviceInfo.preferredFormat();
+    if (pref.isValid() && pref.sampleRate() >= 44100 && pref.sampleRate() <= 96000) {
+      defaultRate = pref.sampleRate();
+    }
+  }
   mFormat.setSampleRate(s.value(mSettingsPrefix + "samplerate",
-                                QVariant::fromValue(mFormat.sampleRate()))
+                                QVariant::fromValue(defaultRate))
                             .toInt());
   mFormat.setChannelCount(s.value(mSettingsPrefix + "channels",
                                   QVariant::fromValue(mFormat.channelCount()))

@@ -7,9 +7,9 @@ else:return()
 
 # include example algorithm by default in debug builds
 
-# on mobile platforms and mac/ios  use static algorithm build
-android|ios|winrt|winphone|macx: EPT_CONFIG += no_shared_algorithms static_algorithms static_core no_shared_core
-else:                            EPT_CONFIG += shared_algorithms no_static_algorithms shared_core no_static_core
+# on mobile platforms, mac/ios, and linux use static algorithm/core build for self-contained executable
+android|ios|winrt|winphone|macx|linux: EPT_CONFIG += no_shared_algorithms static_algorithms static_core no_shared_core
+else:                                  EPT_CONFIG += shared_algorithms no_static_algorithms shared_core no_static_core
 
 
 # add install rules

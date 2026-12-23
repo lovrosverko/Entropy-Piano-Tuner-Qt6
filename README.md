@@ -1,49 +1,77 @@
-# Entropy Piano Tuner (Qt 6 Migration Fork)
+# Entropy Piano Tuner (Qt 6 — Linux Enhanced Fork)
 
-This is a fork of the Entropy Piano Tuner project, updated to support **Qt 6** and modern building environments.
+This is an enhanced Linux/Qt 6 fork of [smcoppola/Entropy-Piano-Tuner-Qt6](https://github.com/smcoppola/Entropy-Piano-Tuner-Qt6) (originally created by Haye Hinrichsen & Christoph Wick, GPLv3), upgraded for modern Ubuntu/PipeWire systems, low-glare piano-stand usability, MQTT humidity telemetry, and 88-key diagnostic CSV reporting.
 
-## Information
-The original homepage of the Entropy Piano Tuner project (piano-tuner.org) is no longer available. This fork maintains the source code and provides updates for modern systems.
+📖 **Korisničke upute (HR, PDF):** [docs/Entropy_Piano_Tuner_Upute.pdf](docs/Entropy_Piano_Tuner_Upute.pdf)
 
-## Key Changes in this Fork (Qt 6 Migration)
-This version of the project has been significantly refactored to support **Qt 6.10+**. Key changes include:
-- **Multimedia Migration**: Replaced deprecated `QMediaPlayer` APIs with the new Qt 6 Multimedia module (incl. `QAudioOutput`).
-- **Audio API Updates**: Migrated from `QAudioDeviceInfo` to `QAudioDevice` and updated audio mode handling.
-- **UI & Layouts**: Fixed deprecated layout margins (`setMargin` -> `setContentsMargins`) and font metrics (`width` -> `horizontalAdvance`).
-- **Encoding**: Removed dependencies on `QTextCodec` as Qt 6 defaults to UTF-8.
-- **Modern Regex**: Migrated from `QRegExp` to `QRegularExpression`.
-- **Dependency Updates**: Compatible with **Qwt 6.2+**, **FFTW3**, and **libuv**.
+---
 
-## Building
+## Key Enhancements in This Fork
+
+### Audio & DSP
+- **Modern Audio Formats (48 kHz / 96 kHz, 24-bit / Float):** Automatically adopts the native sample rate and highest precision format (`Float` / `Int32` / `Int16`) of the input device via PipeWire/PulseAudio, with automatic mono downmix when hardware requires multi-channel capture.
+- **Adaptive Noise Gate & AGC:** Tracks ambient room noise RMS with hysteresis to prevent false triggers in silence, while applying smooth clamped AGC.
+- **Extreme Bass Boost (A0–C2):** Multi-harmonic fusion (partials 2–5) for stable frequency detection on quiet, deep bass strings.
+- **Sympathetic Resonance Filtering:** Peak-picking prominence/SNR filtering suppresses weak sympathetic resonances from neighboring strings (octaves/fifths) while preserving the original minimal-entropy physics core.
+
+### User Interface & Ergonomics (UX)
+- **Dark Mode & High Contrast:** Fusion dark palette + QSS stylesheet and dark-adapted spectrum/tuning-curve graphs to eliminate glare on a piano music stand.
+- **Enlarged HUD Cents Display:** Large high-contrast note name and numerical cents deviation readable from 60–70 cm, color-coded:
+  - **Green:** within ±1.5 c
+  - **Yellow:** ±1.5 c to ±5.0 c
+  - **Red:** outside ±5.0 c
+- **Auto-Advance (2s):** Optional checkbox that automatically advances focus to the next semitone after 2 seconds of a stable tone.
+- **Zero Qwt Dependency:** Replaced Qwt in `PlotsDialog` with a lightweight native Qt 6 `QPainter` plot widget (linear/log Y-axis, mouse zoom, Ctrl+drag pan, zoom history).
+
+### Telemetry & Diagnostics
+- **MQTT Air Humidity Telemetry (`libmosquitto`):** Non-blocking background MQTT client subscribing to a user-configured topic (supports both plain numeric payloads like `50` and JSON payloads like `{"humidity": 35.4}`). Displays `RH: XX.X% [MQTT]` (or `RH: N/A`) in the status bar and stores config in `~/.config/entropy-piano-tuner/mqtt.conf`.
+- **88-Key CSV Report Export:** Dedicated *Izvezi CSV izvještaj* action exporting all 88 keys (key number, note name, measured Hz, target Hz, cents deviation, inharmonicity $B$) with timestamp, MQTT humidity (editable), and user notes in the header.
+
+---
+
+## Building on Ubuntu Linux (Qt 6)
 
 ### Prerequisites
-- **Qt 6.10+** (specifically tested with 6.10.2)
-- **C++ Compiler**: MSVC 2022 (Windows)
-- **Visual Studio Build Tools 2022**
+```bash
+sudo apt install -y build-essential git qmake6 cmake \
+  qt6-base-dev qt6-multimedia-dev qt6-svg-dev \
+  libfftw3-dev libmosquitto-dev libasound2-dev libpulse-dev
+```
 
-### Windows Build Instructions
-A automated build script is provided to simplify the process:
+### Clone & Build (Release, self-contained binary)
+```bash
+git clone --recurse-submodules https://github.com/lovrosverko/Entropy-Piano-Tuner-Qt6.git
+cd Entropy-Piano-Tuner-Qt6
+mkdir -p build && cd build
+qmake6 CONFIG+=release ../entropypianotuner.pro
+make -j$(nproc)
+```
 
-1.  **Build MIDI Dependency**:
-    ```powershell
-    .\build_qtmidi.bat
-    ```
-2.  **Build Main Project**:
-    ```powershell
-    .\build_project.bat
-    ```
+*(On Linux, `core` and all tuning algorithms — `entropyminimizer`, `pitchraise`, `resettorecording` — are linked statically into a single self-contained binary at `build/bin/entropypianotuner`.)*
 
-The compiled binaries will be located in the `bin/` directory.
+### User-Space Installation (No `sudo` Required)
+```bash
+mkdir -p ~/.local/bin ~/.local/share/icons ~/.local/share/applications ~/.config/entropy-piano-tuner
+cp build/bin/entropypianotuner ~/.local/bin/entropy-piano-tuner
+chmod +x ~/.local/bin/entropy-piano-tuner
+cp appstore/icons/entropypianotuner.png ~/.local/share/icons/entropy-piano-tuner.png
+```
 
-### External Dependencies
-This project uses several third-party libraries located in the `thirdparty/` directory:
-- **Qwt**: Used for high-quality plotting.
-- **FFTW3**: Used for Fast Fourier Transforms.
-- **libuv**: Used for asynchronous I/O.
-- **qtmidi**: MIDI support (maintained as a submodule/local copy).
+### MQTT Configuration (`~/.config/entropy-piano-tuner/mqtt.conf`)
+```ini
+[MQTT]
+enabled=true
+host=192.168.1.100
+port=1883
+username=
+password=
+topic=kuca/boravak/vlaga
+json_key=
+```
+*(Can also be edited directly from the **MQTT** button in the application toolbar.)*
 
-## Deployment
-To create a standalone deployment of the application:
-1. Ensure the project is built in Release mode.
-2. Run the `windeployqt` tool on the generated `bin/entropypianotuner.exe`.
-3. Manually include `core.dll`, `fftw3.dll`, and the `algorithms/` folder in your deployment directory.
+---
+
+## License & Attribution
+Licensed under the **GNU General Public License v3.0 (GPLv3)** — see [gpl_v3.md](gpl_v3.md).  
+Original Entropy Piano Tuner by Haye Hinrichsen & Christoph Wick; Qt 6 migration by [smcoppola](https://github.com/smcoppola/Entropy-Piano-Tuner-Qt6).

@@ -42,6 +42,7 @@ GraphicsViewAdapterForQt::GraphicsViewAdapterForQt(QWidget *parent,
     : QGraphicsView(parent), GraphicsViewAdapter(), mDrawer(drawer),
       mScene(sceneRect), mSceneRect(sceneRect) {
   setScene(&mScene);
+  mScene.setBackgroundBrush(QColor(20, 23, 31));
 
   // antialiasing for nice lines
   setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
@@ -224,58 +225,59 @@ GraphicsItem *GraphicsViewAdapterForQt::drawFilledRect(double x, double y,
 
 QPen GraphicsViewAdapterForQt::getPen(PenType penType, bool cosmetic) const {
   QPen pen;
+  const bool dark = palette().color(QPalette::Base).lightness() < 128;
 
   switch (penType) {
   case PEN_THIN_BLACK:
-    pen = QPen(QBrush(Qt::black), 1);
+    pen = QPen(QBrush(dark ? QColor(230, 236, 245) : QColor(Qt::black)), 1);
     break;
   case PEN_MEDIUM_BLACK:
-    pen = QPen(QBrush(Qt::black), 2);
+    pen = QPen(QBrush(dark ? QColor(235, 240, 248) : QColor(Qt::black)), 2);
     break;
   case PEN_THIN_VERY_LIGHT_GRAY:
-    pen = QPen(QBrush(QColor(220, 220, 220)), 1);
+    pen = QPen(QBrush(dark ? QColor(48, 54, 68) : QColor(220, 220, 220)), 1);
     break;
   case PEN_THIN_LIGHT_GRAY:
-    pen = QPen(QBrush(Qt::lightGray), 1);
+    pen = QPen(QBrush(dark ? QColor(78, 86, 104) : QColor(Qt::lightGray)), 1);
     break;
   case PEN_MEDIUM_LIGHT_GRAY:
-    pen = QPen(QBrush(Qt::lightGray), 2);
+    pen = QPen(QBrush(dark ? QColor(92, 102, 122) : QColor(Qt::lightGray)), 2);
     break;
   case PEN_THIN_DARK_GRAY:
-    pen = QPen(QBrush(Qt::darkGray), 1);
+    pen = QPen(QBrush(dark ? QColor(135, 146, 166) : QColor(Qt::darkGray)), 1);
     break;
   case PEN_MEDIUM_DARK_GRAY:
-    pen = QPen(QBrush(Qt::darkGray), 2);
+    pen = QPen(QBrush(dark ? QColor(150, 162, 182) : QColor(Qt::darkGray)), 2);
     break;
   case PEN_MEDIUM_GRAY:
-    pen = QPen(QBrush(Qt::gray), 2);
+    pen = QPen(QBrush(dark ? QColor(135, 145, 162) : QColor(Qt::gray)), 2);
     break;
   case PEN_MEDIUM_DARK_GREEN:
-    pen = QPen(QBrush(Qt::darkGreen), 2);
+    pen = QPen(QBrush(dark ? QColor(55, 215, 125) : QColor(Qt::darkGreen)), 2);
     break;
   case PEN_THIN_CYAN:
-    pen = QPen(QBrush(Qt::cyan), 1);
+    pen = QPen(QBrush(dark ? QColor(70, 220, 245) : QColor(Qt::cyan)), 1);
     break;
   case PEN_MEDIUM_CYAN:
-    pen = QPen(QBrush(Qt::cyan), 2);
+    pen = QPen(QBrush(dark ? QColor(70, 220, 245) : QColor(Qt::cyan)), 2);
     break;
   case PEN_MEDIUM_ORANGE:
-    pen = QPen(QBrush(QColor(0xff, 0x66, 0)), 2);
+    pen = QPen(QBrush(QColor(0xff, 0x8c, 0x24)), 2);
     break;
   case PEN_MEDIUM_MAGENTA:
-    pen = QPen(QBrush(QColor(0xff, 0, 0xff)), 2);
+    pen = QPen(QBrush(QColor(0xff, 0x66, 0xff)), 2);
     break;
   case PEN_THIN_MAGENTA:
-    pen = QPen(QBrush(QColor(0xff, 0, 0xff)), 1);
+    pen = QPen(QBrush(QColor(0xff, 0x66, 0xff)), 1);
     break;
   case PEN_THIN_RED:
-    pen = QPen(QBrush(Qt::red), 1);
+    pen = QPen(QBrush(dark ? QColor(255, 88, 88) : QColor(Qt::red)), 1);
     break;
   case PEN_MEDIUM_RED:
-    pen = QPen(QBrush(Qt::red), 2);
+    pen = QPen(QBrush(dark ? QColor(255, 88, 88) : QColor(Qt::red)), 2);
     break;
   case PEN_THIN_BLUE:
-    pen = QPen(QBrush(Qt::blue), 1);
+    pen = QPen(QBrush(dark ? QColor(85, 175, 255) : QColor(Qt::blue)), 1);
     break;
   case PEN_THIN_TRANSPARENT:
     pen = QPen(QBrush(Qt::transparent), 1);
@@ -292,21 +294,22 @@ QPen GraphicsViewAdapterForQt::getPen(PenType penType, bool cosmetic) const {
 //-----------------------------------------------------------------------------
 
 QBrush GraphicsViewAdapterForQt::getFill(FillTypes fill) const {
+  const bool dark = palette().color(QPalette::Base).lightness() < 128;
   switch (fill) {
   case FILL_TRANSPARENT:
     return QBrush(Qt::transparent);
   case FILL_LIGHT_GRAY:
-    return QBrush(Qt::lightGray);
+    return QBrush(dark ? QColor(42, 48, 60) : QColor(Qt::lightGray));
   case FILL_RED:
-    return QBrush(Qt::red);
+    return QBrush(dark ? QColor(255, 88, 88) : QColor(Qt::red));
   case FILL_ORANGE:
     return QBrush(QColor(255, 165, 0));
   case FILL_GREEN:
-    return QBrush(Qt::green);
+    return QBrush(dark ? QColor(46, 204, 113) : QColor(Qt::green));
   case FILL_LIGHT_GREEN:
-    return QBrush(QColor(200, 255, 200));
+    return QBrush(dark ? QColor(32, 74, 48) : QColor(200, 255, 200));
   case FILL_BLUE:
-    return QBrush(Qt::blue);
+    return QBrush(dark ? QColor(75, 165, 255) : QColor(Qt::blue));
   }
 
   return QBrush();

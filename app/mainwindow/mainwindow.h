@@ -20,7 +20,10 @@
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
+#include <QElapsedTimer>
+#include <QLabel>
 #include <QMainWindow>
+#include <QTimer>
 #include <QUrl>
 #include <QToolButton>
 #include <memory>
@@ -43,6 +46,7 @@
 #include "progressdisplay.h"
 
 class KeyboardGraphicsView;
+class MqttHumidityClient;
 
 namespace Ui {
 class MainWindow;
@@ -191,6 +195,20 @@ private:
 
     /// Instance of the midi auto connector
     QMidiAutoConnector *mMidiAutoConnector = nullptr;
+
+    /// MQTT humidity client and status bar indicator
+    MqttHumidityClient *mMqttClient = nullptr;
+    QLabel *mMqttStatusLabel = nullptr;
+
+    /// Auto-Advance (2s stable tone) state
+    int mCurrentKeyIndex = -1;
+    bool mStableToneActive = false;
+    double mStableRefCents = 0.0;
+    QElapsedTimer mStableToneTimer;
+    QTimer *mRecordingAdvanceTimer = nullptr;
+
+    void advanceToNextKey();
+    void resetAutoAdvanceStability();
 
 signals:
     void modeChanged(OperationMode mode);
@@ -351,12 +369,20 @@ public slots:
     /// \brief Slot to open the export dialog
     void onExport();
 
+    /// \brief Slot to export 88-key tuning CSV report with MQTT humidity
+    void onExportCsvReport();
+
+    /// \brief Slot to configure MQTT humidity broker settings
+    void onMqttSettings();
+
 
 private slots:
     void onVersionUpdate(VersionInformation information);
 
     void onMidiInputDeviceCreated(const QMidiInput *input);
     void onMidiMessageReceived(const QMidiMessage &message);
+    void onMqttHumidityUpdated(double humidityPercent);
+    void onMqttConnectionChanged(bool connected);
 };
 
 #endif // MAINWINDOW_H

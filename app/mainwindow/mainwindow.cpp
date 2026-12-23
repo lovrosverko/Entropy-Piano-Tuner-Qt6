@@ -28,6 +28,7 @@
 #include "../core/messages/messageprojectfile.h"
 #include "../core/messages/messagerecorderenergychanged.h"
 #include "../core/messages/messagesignalanalysis.h"
+#include "../core/messages/messagetuningdeviation.h"
 #include "../core/system/serverinfo.h"
 #include "../core/system/version.h"
 #include "ui_mainwindow.h"
@@ -58,12 +59,16 @@
 
 #include "dialogs/aboutdialog.h"
 #include "dialogs/autoclosingmessagebox.h"
+#include "dialogs/csvreportdialog.h"
 #include "dialogs/donotshowagainmessagebox.h"
 #include "dialogs/editpianosheet/editpianosheetdialog.h"
 #include "dialogs/log/logviewer.h"
 #include "dialogs/plotsdialog/plotsdialog.h"
 #include "implementations/settingsforqt.h"
+#include "mqtt/mqtthumidityclient.h"
+#include "mqtt/mqttsettingsdialog.h"
 #include "options/optionsdialog.h"
+#include <cmath>
 
 #include "displaysize.h"
 #include "qtconfig.h"
@@ -228,6 +233,15 @@ MainWindow::MainWindow(QWidget *parent)
                           this, SLOT(onOptions()));
   mFileToolBar->addAction(QIcon(":/media/icons/mathematical_plot.png"),
                           tr("Graphs"), this, SLOT(onOpenPlots()));
+  mFileToolBar->addSeparator();
+  QAction *csvReportBtn = mFileToolBar->addAction(
+      tr("Izvezi CSV izvještaj"), this, SLOT(onExportCsvReport()));
+  csvReportBtn->setToolTip(
+      tr("Izvezi dijagnostički CSV izvještaj za svih 88 tipki s vlagom zraka"));
+  QAction *mqttSettingsBtn = mFileToolBar->addAction(
+      tr("MQTT"), this, SLOT(onMqttSettings()));
+  mqttSettingsBtn->setToolTip(
+      tr("Postavke MQTT brokera za automatsko očitanje vlage zraka"));
   mFileToolBar->setContextMenuPolicy(Qt::PreventContextMenu);
 
   QToolBar *helpToolBar = new QToolBar(tr("Help"));
@@ -272,6 +286,17 @@ MainWindow::MainWindow(QWidget *parent)
   QObject::connect(exportAction, SIGNAL(triggered(bool)), this,
                    SLOT(onExport()));
   ui->menuFile->insertAction(ui->actionShare, exportAction);
+
+  QAction *csvReportAction = new QAction(tr("Izvezi CSV izvještaj..."), ui->menuFile);
+  QObject::connect(csvReportAction, &QAction::triggered, this,
+                   &MainWindow::onExportCsvReport);
+  ui->menuFile->insertAction(ui->actionShare, csvReportAction);
+
+  QAction *mqttSettingsAction = new QAction(tr("MQTT postavke (vlaga zraka)..."), ui->menuFile);
+  QObject::connect(mqttSettingsAction, &QAction::triggered, this,
+                   &MainWindow::onMqttSettings);
+  ui->menuFile->insertAction(ui->actionShare, mqttSettingsAction);
+
   ui->menuFile->insertSeparator(exportAction);
 #endif
 
@@ -324,6 +349,24 @@ MainWindow::MainWindow(QWidget *parent)
 
   mProgressDisplay = new ProgressDisplay(this);
 
+  // MQTT status indicator in status bar (always shows RH: N/A until sensor reports)
+  mMqttStatusLabel = new QLabel(tr("RH: N/A"), this);
+  mMqttStatusLabel->setStyleSheet(
+      "color: #9aa6ba; font-weight: bold; padding: 0 10px;");
+  statusBar()->addPermanentWidget(mMqttStatusLabel);
+
+  // Auto-advance timer for recording mode (2 seconds after stable key capture)
+  mRecordingAdvanceTimer = new QTimer(this);
+  mRecordingAdvanceTimer->setSingleShot(true);
+  mRecordingAdvanceTimer->setInterval(2000);
+  connect(mRecordingAdvanceTimer, &QTimer::timeout, this, [this]() {
+    if (mSignalAnalyzerGroup && mSignalAnalyzerGroup->isAutoAdvanceEnabled()) {
+      advanceToNextKey();
+    }
+  });
+  connect(mSignalAnalyzerGroup, &SignalAnalyzerGroupBox::autoAdvanceToggled,
+          this, [this](bool) { resetAutoAdvanceStability(); });
+
 #if CONFIG_DIALOG_SIZE == 1
   // reset old settings (windows size/position and splitter)
   QSettings settings;
@@ -371,6 +414,14 @@ void MainWindow::init(Core *core) {
   ui->controlLayout->addWidget(mCalculationProgressGroup =
                                    new CalculationProgressGroup(mCore, this));
   mCalculationProgressGroup->setVisible(false); // not visible in idle mode
+
+  // Initialize non-blocking MQTT humidity telemetry client
+  mMqttClient = new MqttHumidityClient(this);
+  connect(mMqttClient, &MqttHumidityClient::humidityUpdated, this,
+          &MainWindow::onMqttHumidityUpdated);
+  connect(mMqttClient, &MqttHumidityClient::connectionChanged, this,
+          &MainWindow::onMqttConnectionChanged);
+  mMqttClient->configureAndStart(MqttConfig::load());
 }
 
 void MainWindow::start() {
@@ -564,8 +615,48 @@ void MainWindow::handleMessage(MessagePtr m) {
   }
   case Message::MSG_KEY_SELECTION_CHANGED: {
     auto mksc(std::static_pointer_cast<MessageKeySelectionChanged>(m));
+    mCurrentKeyIndex = mksc->getKeyNumber();
+    resetAutoAdvanceStability();
     updateNoteName(mksc->getKeyNumber());
     updateFrequency(mksc->getKey());
+    break;
+  }
+  case Message::MSG_TUNING_DEVIATION: {
+    auto mtd(std::static_pointer_cast<MessageTuningDeviation>(m));
+    auto res = mtd->getResult();
+    if (!res || res->hasError() || res->detectedFrequency <= 0.0) {
+      resetAutoAdvanceStability();
+      break;
+    }
+
+    double cents = static_cast<double>(res->deviationInCents);
+    if (mCore && mCurrentKeyIndex >= 0) {
+      const Piano &piano = mCore->getPianoManager()->getPiano();
+      if (mCurrentKeyIndex < piano.getKeyboard().getNumberOfKeys()) {
+        const Key &k = piano.getKey(mCurrentKeyIndex);
+        double targetHz = (k.getComputedFrequency() > 0.0)
+            ? (k.getComputedFrequency() * piano.getConcertPitch() / 440.0)
+            : piano.getEqualTempFrequency(mCurrentKeyIndex);
+        if (targetHz > 0.0) {
+          cents = 1200.0 * std::log2(res->detectedFrequency / targetHz);
+        }
+      }
+    }
+
+    mSignalAnalyzerGroup->setFrequency(
+        QString("%1").arg(res->detectedFrequency, 0, 'f', 1));
+    mSignalAnalyzerGroup->setCentsDeviation(cents, true);
+
+    if (mSignalAnalyzerGroup->isAutoAdvanceEnabled()) {
+      if (!mStableToneActive || std::abs(cents - mStableRefCents) > 2.5) {
+        mStableRefCents = cents;
+        mStableToneTimer.restart();
+        mStableToneActive = true;
+      } else if (mStableToneTimer.elapsed() >= 2000) {
+        resetAutoAdvanceStability();
+        advanceToNextKey();
+      }
+    }
     break;
   }
   case Message::MSG_RECORDER_ENERGY_CHANGED: {
@@ -581,6 +672,11 @@ void MainWindow::handleMessage(MessagePtr m) {
     auto message(std::static_pointer_cast<MessageFinalKey>(m));
     auto keyptr = message->getFinalKey(); // get shared pointer to the new key
     updateFrequency(keyptr.get());
+    if (mCurrentMode == MODE_RECORDING &&
+        mSignalAnalyzerGroup->isAutoAdvanceEnabled() &&
+        keyptr && keyptr->getRecordedFrequency() > 0.0) {
+      mRecordingAdvanceTimer->start(2000);
+    }
     break;
   }
   case Message::MSG_CALCULATION_PROGRESS: {
@@ -619,12 +715,29 @@ void MainWindow::updateNoteName(int key) {
 void MainWindow::updateFrequency(const Key *key) {
   if (!key) {
     mSignalAnalyzerGroup->setFrequency(QString("-"));
+    mSignalAnalyzerGroup->setCentsDeviation(0.0, false);
   } else {
     double frequency = key->getRecordedFrequency();
-    if (mCurrentMode == MODE_TUNING) {
+    if (mCurrentMode == MODE_TUNING && key->getTunedFrequency() > 0.0) {
       frequency = key->getTunedFrequency();
     }
-    mSignalAnalyzerGroup->setFrequency(QString("%1").arg(frequency, 0, 'f', 1));
+    mSignalAnalyzerGroup->setFrequency(
+        frequency > 0.0 ? QString("%1").arg(frequency, 0, 'f', 1) : QString("-"));
+
+    if (frequency > 0.0 && mCore && mCurrentKeyIndex >= 0) {
+      const Piano &piano = mCore->getPianoManager()->getPiano();
+      if (mCurrentKeyIndex < piano.getKeyboard().getNumberOfKeys()) {
+        double targetHz = (key->getComputedFrequency() > 0.0)
+            ? (key->getComputedFrequency() * piano.getConcertPitch() / 440.0)
+            : piano.getEqualTempFrequency(mCurrentKeyIndex);
+        if (targetHz > 0.0) {
+          double cents = 1200.0 * std::log2(frequency / targetHz);
+          mSignalAnalyzerGroup->setCentsDeviation(cents, true);
+          return;
+        }
+      }
+    }
+    mSignalAnalyzerGroup->setCentsDeviation(0.0, false);
   }
 }
 
@@ -932,4 +1045,86 @@ void MainWindow::onMidiInputDeviceCreated(const QMidiInput *input) {
 void MainWindow::onMidiMessageReceived(const QMidiMessage &message) {
   mCore->getMidiInterface()->receiveMessage(
       message.byte0(), message.byte1(), message.byte2(), message.timestamp());
+}
+
+void MainWindow::resetAutoAdvanceStability() {
+  mStableToneActive = false;
+  if (mRecordingAdvanceTimer) {
+    mRecordingAdvanceTimer->stop();
+  }
+}
+
+void MainWindow::advanceToNextKey() {
+  if (!mCore) return;
+  const Piano &piano = mCore->getPianoManager()->getPiano();
+  const int numKeys = piano.getKeyboard().getNumberOfKeys();
+  const int nextKey = (mCurrentKeyIndex < 0) ? 0 : (mCurrentKeyIndex + 1);
+  if (nextKey >= 0 && nextKey < numKeys) {
+    MessageHandler::send<MessageKeySelectionChanged>(
+        nextKey, piano.getKeyPtr(nextKey));
+  }
+}
+
+void MainWindow::onMqttHumidityUpdated(double humidityPercent) {
+  if (mMqttStatusLabel) {
+    mMqttStatusLabel->setText(
+        QString("RH: %1% [MQTT]").arg(humidityPercent, 0, 'f', 1));
+    mMqttStatusLabel->setStyleSheet(
+        "color: #2ecc71; font-weight: bold; padding: 0 10px;");
+  }
+}
+
+void MainWindow::onMqttConnectionChanged(bool connected) {
+  if (!mMqttStatusLabel) return;
+  if (!connected && (!mMqttClient || !mMqttClient->hasHumidity())) {
+    mMqttStatusLabel->setText(tr("RH: N/A"));
+    mMqttStatusLabel->setStyleSheet(
+        "color: #9aa6ba; font-weight: bold; padding: 0 10px;");
+  }
+}
+
+void MainWindow::onMqttSettings() {
+  MqttConfig current = mMqttClient ? mMqttClient->config() : MqttConfig::load();
+  MqttSettingsDialog dlg(current, this);
+  if (dlg.exec() == QDialog::Accepted) {
+    MqttConfig updated = dlg.config();
+    updated.save();
+    if (mMqttClient) {
+      mMqttClient->configureAndStart(updated);
+    }
+    if (!updated.enabled && mMqttStatusLabel) {
+      mMqttStatusLabel->setText(tr("RH: N/A"));
+      mMqttStatusLabel->setStyleSheet(
+          "color: #9aa6ba; font-weight: bold; padding: 0 10px;");
+    }
+  }
+}
+
+void MainWindow::onExportCsvReport() {
+  if (!mCore) return;
+  const Piano &piano = mCore->getPianoManager()->getPiano();
+  const bool hasRh = mMqttClient && mMqttClient->hasHumidity();
+  const double rh = hasRh ? mMqttClient->lastHumidity() : 0.0;
+
+  CsvReportDialog dlg(piano, hasRh, rh, this);
+  if (dlg.exec() != QDialog::Accepted) {
+    return;
+  }
+
+  const QString defaultName = QString("piano_tuner_report_%1.csv")
+      .arg(QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss"));
+  const QString filePath = QFileDialog::getSaveFileName(
+      this, tr("Spremi CSV izvještaj"), defaultName,
+      tr("CSV datoteke (*.csv);;Sve datoteke (*)"));
+  if (filePath.isEmpty()) {
+    return;
+  }
+
+  if (CsvReportDialog::exportReportToFile(filePath, piano, dlg.timestampText(),
+                                          dlg.humidityText(), dlg.noteText())) {
+    statusBar()->showMessage(tr("CSV izvještaj spremljen: %1").arg(filePath), 5000);
+  } else {
+    QMessageBox::warning(this, tr("Greška pri izvozu"),
+                         tr("Nije moguće spremiti CSV datoteku:\n%1").arg(filePath));
+  }
 }

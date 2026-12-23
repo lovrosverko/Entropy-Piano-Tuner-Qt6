@@ -14,7 +14,7 @@ android:QT  += androidextras
 # Target and config
 TARGET = entropypianotuner
 TEMPLATE = app
-CONFIG += c++11
+CONFIG += c++17
 
 include(../entropypianotuner_config.pri)
 include(../entropypianotuner_func.pri)
@@ -96,7 +96,7 @@ contains(EPT_THIRDPARTY_CONFIG, system_fftw3) {
 
 $$depends_getmemorysize()
 $$depends_libuv()
-$$depends_qwt()
+# Qwt replaced by native Qt6 QPainter widget
 $$depends_timesupport()
 $$depends_qtmidi()
 
@@ -225,6 +225,7 @@ winrt|winphone|win32|win32-g++ {
 linux-g++*:!android {
     # additional defines in debug modus
     QMAKE_CXXFLAGS_DEBUG += -D_GLIBCXX_DEBUG -Wall -Werror -Wpedantic
+    LIBS += -lmosquitto
 }
 
 #-------------------------------------------------
@@ -242,11 +243,10 @@ HEADERS  += \
     dialogs/editpianosheet/editpianosheetdialog.h \
     dialogs/log/logviewer.h \
     dialogs/plotsdialog/centralplotframe.h \
-    dialogs/plotsdialog/keyindexscaledraw.h \
-    dialogs/plotsdialog/keyindexscaleengine.h \
     dialogs/plotsdialog/plotsdialog.h \
     dialogs/aboutdialog.h \
     dialogs/autoclosingmessagebox.h \
+    dialogs/csvreportdialog.h \
     dialogs/donotshowagainmessagebox.h \
     dialogs/initializedialog.h \
     dialogs/simplefiledialog.h \
@@ -275,6 +275,8 @@ HEADERS  += \
     mainwindow/recordingstatusgraphicsview.h \
     mainwindow/volumecontrolgroupbox.h \
     mainwindow/volumecontrollevel.h \
+    mqtt/mqtthumidityclient.h \
+    mqtt/mqttsettingsdialog.h \
     options/audio/optionspageaudio.h \
     options/audio/optionspageaudiomidipage.h \
     options/audio/optionspageaudioinputoutputpage.h \
@@ -313,10 +315,9 @@ SOURCES +=  \
     dialogs/log/logviewer.cpp \
     dialogs/plotsdialog/plotsdialog.cpp \
     dialogs/plotsdialog/centralplotframe.cpp \
-    dialogs/plotsdialog/keyindexscaleengine.cpp \
-    dialogs/plotsdialog/keyindexscaledraw.cpp \
     dialogs/aboutdialog.cpp \
     dialogs/autoclosingmessagebox.cpp \
+    dialogs/csvreportdialog.cpp \
     dialogs/donotshowagainmessagebox.cpp \
     dialogs/initializedialog.cpp \
     dialogs/simplefiledialog.cpp \
@@ -345,6 +346,8 @@ SOURCES +=  \
     mainwindow/tuningindicatorgroupbox.cpp \
     mainwindow/volumecontrolgroupbox.cpp \
     mainwindow/volumecontrollevel.cpp \
+    mqtt/mqtthumidityclient.cpp \
+    mqtt/mqttsettingsdialog.cpp \
     options/audio/optionspageaudio.cpp \
     options/audio/optionspageaudiomidipage.cpp \
     options/audio/optionspageaudioinputoutputpage.cpp \
@@ -404,7 +407,6 @@ winrt {
 
 FORMS += \
     dialogs/editpianosheet/editpianosheetdialog.ui \
-    dialogs/log/logviewer.ui \
     mainwindow/mainwindow.ui \
 
 

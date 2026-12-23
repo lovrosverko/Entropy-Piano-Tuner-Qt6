@@ -55,6 +55,11 @@ AudioRecorder::AudioRecorder() :
       mWaiting(false),          // Wait for analysis to be completed
       mStandby(false),          // Flag for standby mode
       mPacketCounter(0),        // Counter for the number of packages
+      mNoiseGateEnabled(true),  // Adaptive noise gate active by default
+      mNoiseGateOpen(false),    // Gate starts closed until a real tone arrives
+      mNoiseFloorRms(0.002),    // Initial ambient noise floor estimate
+      mNoiseGateMargin(2.5),    // Open gate at 2.5x ambient room noise RMS
+      mMinNoiseGateRms(0.0025), // Minimum absolute RMS floor (~ -52 dBFS)
       mIntensityHistogram(),    // Histogram of intensities for level control
       mCurrentPacket(0),        // Local audio buffer
       mStroboscope(this)
@@ -110,6 +115,8 @@ void AudioRecorder::resetInputLevelControl()
     mGain = 1;
     mIntensityHistogram.clear();
     mPacketCounter = 0;
+    mNoiseFloorRms = 0.002;
+    mNoiseGateOpen = false;
 }
 
 
@@ -213,17 +220,43 @@ void AudioRecorder::pushRawData(const PacketType &data)
         {
             // Compute the intensity (variance) of the packet and reset counter
             double intensity = (mPacketM2-mPacketM1*mPacketM1/mCounter)/mCounter;
+            if (intensity < 0.0) intensity = 0.0;
             mPacketM1 = mPacketM2 = mCounter = 0;
 
-            // Convert intensity to the corresponding VU level
-            double level = MathTools::restrictToInterval(convertIntensityToLevel(intensity),0,1);
+            // Adaptive Noise Gate with hysteresis to suppress room noise
+            const double rms = std::sqrt(intensity);
+            if (mNoiseGateEnabled) {
+                const double openThresh = std::max(mMinNoiseGateRms, mNoiseFloorRms * mNoiseGateMargin);
+                const double closeThresh = openThresh * 0.72;
+                if (!mNoiseGateOpen) {
+                    if (rms >= openThresh) {
+                        mNoiseGateOpen = true;
+                    } else {
+                        // Slowly track ambient noise floor while gate is closed
+                        const double alpha = (rms < mNoiseFloorRms) ? 0.15 : 0.03;
+                        mNoiseFloorRms = (1.0 - alpha) * mNoiseFloorRms + alpha * rms;
+                        mNoiseFloorRms = MathTools::restrictToInterval(mNoiseFloorRms, 0.0005, 0.08);
+                    }
+                } else {
+                    if (rms < closeThresh) {
+                        mNoiseGateOpen = false;
+                    }
+                }
+            } else {
+                mNoiseGateOpen = true;
+            }
 
-            // Compute a sliding level with fast attack and slow deay
+            // Convert intensity to the corresponding VU level (gated to 0 when gate is closed)
+            double level = mNoiseGateOpen
+                ? MathTools::restrictToInterval(convertIntensityToLevel(intensity),0,1)
+                : 0.0;
+
+            // Compute a sliding level with fast attack and slow decay
             if (level > mSlidingLevel)
                   mSlidingLevel += (level-mSlidingLevel)*ATTACKRATE;
             else  mSlidingLevel -= (mSlidingLevel-level)*DECAYRATE;
 
-            // If muted then the shown level is zero
+            // If muted or noise gate closed & decayed, shown level is zero
             double shownLevel = (mMuted ? 0 : mSlidingLevel);
 
             // Send shown (muted) level to the GUI VU meter
@@ -232,8 +265,8 @@ void AudioRecorder::pushRawData(const PacketType &data)
             // Switch recording process on and off according to the shown (muted) level
             controlRecordingState (shownLevel);
 
-            // Control the input level shown at the VU meter automaticall
-            if (not mMuted) automaticControl (intensity,level);
+            // Control the input level shown at the VU meter automatically (only when signal passes gate)
+            if (not mMuted && mNoiseGateOpen) automaticControl (intensity,level);
         }
     }
 }
@@ -292,9 +325,9 @@ void AudioRecorder::automaticControl (double intensity, double level)
         double dBoff = -pow(MIN/norm,1.0/10) + DB_OFF;
         double dBmax = log(MAX/norm);
 
-        // slowly adjust the gain according to the upper edge
-        double gain_target = exp(-dBmax/4.34294/2.0);
-        mGain += 0.02*(gain_target-mGain);
+        // slowly adjust the gain according to the upper edge (clamped AGC range)
+        double gain_target = MathTools::restrictToInterval(exp(-dBmax/4.34294/2.0), 0.25, 16.0);
+        mGain = MathTools::restrictToInterval(mGain + 0.04*(gain_target-mGain), 0.25, 16.0);
 
         // slowly adjust the noise cutoff according to the lower edge
         double newStopLevel = convertIntensityToLevel(exp (dBoff/4.34294));

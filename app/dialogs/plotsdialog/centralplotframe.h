@@ -1,56 +1,55 @@
 /*****************************************************************************
  * Copyright 2016 Haye Hinrichsen, Christoph Wick
- *
- * This file is part of Entropy Piano Tuner.
- *
- * Entropy Piano Tuner is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by the
- * Free Software Foundation, either version 3 of the License, or (at your
- * option) any later version.
- *
- * Entropy Piano Tuner is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
- * or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
- * more details.
- *
- * You should have received a copy of the GNU General Public License along with
- * Entropy Piano Tuner. If not, see http://www.gnu.org/licenses/.
+ * Native Qt6 QPainter replacement (no Qwt dependency)
  *****************************************************************************/
 
 #ifndef CENTRALPLOTFRAME_H
 #define CENTRALPLOTFRAME_H
 
-#include <QElapsedTimer>
-#include <QEventPoint>
-#include <QTouchEvent>
-
-#include <qwt_plot.h>
-#include <qwt_plot_zoomer.h>
+#include <QColor>
+#include <QPoint>
+#include <QPolygonF>
+#include <QRectF>
+#include <QStack>
+#include <QString>
+#include <QVector>
+#include <QWidget>
 
 #include "prerequisites.h"
 
-class CentralPlotFrame : public QwtPlot {
+class CentralPlotFrame : public QWidget {
   Q_OBJECT
 public:
-  static const int FLYING_UPDATE_INTERVALL_IN_MS;
+  struct CurveData {
+    QPolygonF points;
+    QColor color;
+    bool visible = false;
+  };
 
-  CentralPlotFrame(int numberOfKeys, int keyOffset);
+  CentralPlotFrame(int numberOfKeys, int keyOffset, QWidget *parent = nullptr);
+
+  int addCurve(const QPolygonF &points, const QColor &color);
+  void setCurvePoints(int index, const QPolygonF &points);
+  void setCurveVisible(int index, bool visible);
+  bool isCurveVisible(int index) const;
+
+  void setLogY(bool logY);
+  void setXAxisTitle(const QString &title);
+  void setYAxisTitle(const QString &title);
+  void replot();
 
   double currentTickDistanceInPixel() const;
 
 protected:
-  void applyTouchTransform(int final);
-
-  virtual bool event(QEvent *) override;
-  virtual bool touchEvent(QTouchEvent *e);
-  virtual void updateLayout() override;
-  virtual void showEvent(QShowEvent *e) override;
-  virtual void resizeEvent(QResizeEvent *e) override;
-  virtual void paintEvent(QPaintEvent *e) override;
+  void paintEvent(QPaintEvent *e) override;
+  void mousePressEvent(QMouseEvent *e) override;
+  void mouseMoveEvent(QMouseEvent *e) override;
+  void mouseReleaseEvent(QMouseEvent *e) override;
+  void wheelEvent(QWheelEvent *e) override;
+  void resizeEvent(QResizeEvent *e) override;
 
 signals:
   void keyWidthChanged(double width);
-  void moveCanvas(int dx, int dy);
 
 public slots:
   void resetView();
@@ -60,14 +59,29 @@ public slots:
   void zoomGoFirst();
 
 private:
+  QRect plotArea() const;
+  QRectF computeAutoBounds() const;
+  QPointF dataToScreen(const QPointF &dataPt, const QRect &area) const;
+  QPointF screenToData(const QPointF &screenPt, const QRect &area) const;
+  void pushZoomRect(const QRectF &rect);
+  QString keyNameForIndex(int keyIndex) const;
+
   const int mNumberOfKeys;
   const int mKeyOffset;
-  QwtPlotZoomer *mPlotZoomer;
-  QwtPlotZoomer *mNonStackInvisibleZoomer;
+  bool mLogY = false;
+  QString mXAxisTitle;
+  QString mYAxisTitle;
 
-  QElapsedTimer mPlotTimer;
+  QVector<CurveData> mCurves;
+  QRectF mViewRect;
+  QVector<QRectF> mZoomStack;
+  int mZoomIndex = 0;
 
-  QList<QEventPoint> mTouchPoints;
+  bool mDraggingZoom = false;
+  bool mDraggingPan = false;
+  QPoint mDragStart;
+  QPoint mDragCurrent;
+  QRectF mPanStartRect;
 };
 
 #endif // CENTRALPLOTFRAME_H

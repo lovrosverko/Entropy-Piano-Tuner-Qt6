@@ -1,27 +1,11 @@
 /*****************************************************************************
  * Copyright 2016 Haye Hinrichsen, Christoph Wick
- *
- * This file is part of Entropy Piano Tuner.
- *
- * Entropy Piano Tuner is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by the
- * Free Software Foundation, either version 3 of the License, or (at your
- * option) any later version.
- *
- * Entropy Piano Tuner is distributed in the hope that it will be useful, but
- * WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
- * or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
- * more details.
- *
- * You should have received a copy of the GNU General Public License along with
- * Entropy Piano Tuner. If not, see http://www.gnu.org/licenses/.
+ * Native Qt6 QPainter replacement (no Qwt dependency)
  *****************************************************************************/
 
 #include "plotsdialog.h"
 #include "core/system/eptexception.h"
 #include "displaysize.h"
-#include "keyindexscaledraw.h"
-#include "keyindexscaleengine.h"
 #include "qtconfig.h"
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
@@ -31,26 +15,16 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <cmath>
-#include <qwt_legend.h>
-#include <qwt_plot.h>
-#include <qwt_plot_curve.h>
-#include <qwt_plot_grid.h>
-#include <qwt_plot_magnifier.h>
-#include <qwt_plot_marker.h>
-#include <qwt_plot_panner.h>
-#include <qwt_plot_picker.h>
-#include <qwt_plot_zoomer.h>
-#include <qwt_symbol.h>
 
 PlotsDialog::PlotsDialog(const Piano &piano, QWidget *parent)
     : QDialog(parent, Qt::Window), mPiano(piano),
       mKeyboard(piano.getKeyboard()) {
-  std::fill(mCurves.begin(), mCurves.end(), nullptr);
+  std::fill(mCurveIds.begin(), mCurveIds.end(), -1);
   const bool vNav(
       DisplaySizeDefines::getSingleton()->showPlotNavigationVertical());
 
   CentralPlotFrame *plot =
-      new CentralPlotFrame(mKeyboard.getNumberOfKeys(), getKeyOffset());
+      new CentralPlotFrame(mKeyboard.getNumberOfKeys(), getKeyOffset(), this);
 
   QVBoxLayout *mainLayout = new QVBoxLayout;
   mainLayout->setContentsMargins(0, 0, 0, 0);
@@ -101,7 +75,6 @@ PlotsDialog::PlotsDialog(const Piano &piano, QWidget *parent)
                      SLOT(plotToolButtonToggled(bool)));
 
     this->mPlotToolButtons[curve] = b;
-
     return b;
   };
 
@@ -120,15 +93,15 @@ PlotsDialog::PlotsDialog(const Piano &piano, QWidget *parent)
     toolBar->addSeparator();
   }
   if (DisplaySizeDefines::getSingleton()->abbrevPlotLabels()) {
-    makeToolButton(Qt::darkGreen, tr("Inh."), CURVE_INHARMONICITY);
-    makeToolButton(Qt::red, tr("Rec."), CURVE_RECORDED);
-    makeToolButton(Qt::blue, tr("Comp."), CURVE_COMPUTED);
-    makeToolButton(Qt::green, tr("Tun."), CURVE_TUNED);
+    makeToolButton(QColor(60, 190, 110), tr("Inh."), CURVE_INHARMONICITY);
+    makeToolButton(QColor(255, 95, 95), tr("Rec."), CURVE_RECORDED);
+    makeToolButton(QColor(80, 170, 255), tr("Comp."), CURVE_COMPUTED);
+    makeToolButton(QColor(110, 235, 130), tr("Tun."), CURVE_TUNED);
   } else {
-    makeToolButton(Qt::darkGreen, tr("Inharmonicity"), CURVE_INHARMONICITY);
-    makeToolButton(Qt::red, tr("Recorded"), CURVE_RECORDED);
-    makeToolButton(Qt::blue, tr("Computed"), CURVE_COMPUTED);
-    makeToolButton(Qt::green, tr("Tuned"), CURVE_TUNED);
+    makeToolButton(QColor(60, 190, 110), tr("Inharmonicity"), CURVE_INHARMONICITY);
+    makeToolButton(QColor(255, 95, 95), tr("Recorded"), CURVE_RECORDED);
+    makeToolButton(QColor(80, 170, 255), tr("Computed"), CURVE_COMPUTED);
+    makeToolButton(QColor(110, 235, 130), tr("Tuned"), CURVE_TUNED);
   }
 
   toolBar->addSeparator();
@@ -138,36 +111,12 @@ PlotsDialog::PlotsDialog(const Piano &piano, QWidget *parent)
   QObject::connect(buttonBox, SIGNAL(rejected()), this, SLOT(reject()));
 
   mPlot = plot;
-  plot->setCanvasBackground(Qt::white);
-  // plot->insertLegend( new QwtLegend() );
-  plot->setAxisTitle(QwtPlot::xBottom, tr("Key index"));
-  plot->resetView();
-
-  QwtPlotGrid *grid = new QwtPlotGrid();
-  grid->setMinorPen(Qt::darkGray, 1);
-  grid->setMajorPen(Qt::black, 1);
-  grid->enableXMin(true);
-  grid->attach(plot);
-  grid->setZ(-200);
-
-  QwtPlotMarker *marker = new QwtPlotMarker;
-  marker->setLinePen(Qt::black, 2);
-  marker->setLineStyle(QwtPlotMarker::HLine);
-  marker->setYValue(0);
-  marker->attach(plot);
-  marker->setZ(-100);
-
+  plot->setXAxisTitle(tr("Key index"));
   plotLayout->addWidget(plot);
 
   for (int i = 0; i < CURVE_COUNT; i++) {
     prepareCurve(static_cast<Curves>(i));
   }
-
-  // QwtPlotPicker *pickers = new QwtPlotPicker(plot->canvas());
-  // pickers->setTrackerMode(QwtPlotPicker::AlwaysOn);
-
-  QObject::connect(mPlot, SIGNAL(keyWidthChanged(double)), this,
-                   SLOT(updateTickWidth(double)));
 
   // show last shown charts
   QSettings s;
@@ -178,7 +127,6 @@ PlotsDialog::PlotsDialog(const Piano &piano, QWidget *parent)
   }
 
 #if CONFIG_DIALOG_SIZE == 1
-  // load stored geometry
   restoreGeometry(s.value("plots/geometry").toByteArray());
   setWindowState(
       static_cast<Qt::WindowState>(s.value("plots/windowState").toInt()));
@@ -186,108 +134,69 @@ PlotsDialog::PlotsDialog(const Piano &piano, QWidget *parent)
   SHOW_DIALOG(this);
 #endif
 
-  mPlot->updateAxes();
+  mPlot->resetView();
 }
 
 PlotsDialog::~PlotsDialog() {
-  // store shown curves
   QSettings s;
   for (int i = 0; i < CURVE_COUNT; ++i) {
-    s.setValue(QString("plots/curve%1").arg(i), mCurves[i]->isVisible());
+    s.setValue(QString("plots/curve%1").arg(i),
+               mPlot->isCurveVisible(mCurveIds[i]));
   }
 
 #if CONFIG_DIALOG_SIZE == 1
-  // load stored geometry
   s.setValue("plots/geometry", saveGeometry());
   s.setValue("plots/windowState", (int)windowState());
 #endif
-
-  for (auto *curve : mCurves) {
-    if (curve) {
-      delete curve;
-    }
-  }
-}
-
-void PlotsDialog::updateTickWidth(double d) {
-  for (QwtPlotCurve *c : mCurves) {
-    if (c) {
-      QwtSymbol *s = const_cast<QwtSymbol *>(c->symbol());
-      if (s) {
-        s->setSize(QSize(d, 1));
-      }
-    }
-  }
 }
 
 int PlotsDialog::getKeyOffset() { return 48 - mKeyboard.getKeyNumberOfA4(); }
 
 void PlotsDialog::prepareCurve(Curves curve) {
-  if (mCurves[curve]) {
-    delete mCurves[curve];
-  }
-
-  QwtPlotCurve *c = mCurves[curve] = new QwtPlotCurve;
-
-  auto cents = [](double ratio) { return 1200.0 * log(ratio) / log(2); };
+  auto cents = [](double ratio) { return 1200.0 * std::log(ratio) / std::log(2.0); };
+  QPolygonF points;
+  QColor color = Qt::white;
 
   if (curve == CURVE_INHARMONICITY) {
-    c->setStyle(QwtPlotCurve::NoCurve);
-    c->setSymbol(new QwtSymbol(QwtSymbol::HLine, QBrush(),
-                               QPen(Qt::darkGreen, 2),
-                               QSize(mPlot->currentTickDistanceInPixel(), 1)));
-
-    QPolygonF points;
+    color = QColor(60, 190, 110);
     for (int i = 0; i < mKeyboard.getNumberOfKeys(); ++i) {
       if (mKeyboard[i].getMeasuredInharmonicity() > 0) {
         points << QPointF(i + 0.5 + getKeyOffset(),
                           mKeyboard[i].getMeasuredInharmonicity());
       }
     }
-    c->setSamples(points);
   } else if (curve == CURVE_RECORDED) {
-    c->setStyle(QwtPlotCurve::NoCurve);
-    c->setSymbol(new QwtSymbol(QwtSymbol::HLine, QBrush(), QPen(Qt::red, 2),
-                               QSize(mPlot->currentTickDistanceInPixel(), 1)));
-
+    color = QColor(255, 95, 95);
     int keyA4 = mPiano.getKeyboard().getKeyNumberOfA4();
     double fA4 = mPiano.getKey(keyA4).getRecordedFrequency();
-
-    QPolygonF points;
     for (int i = 0; i < mKeyboard.getNumberOfKeys(); ++i) {
-      points << QPointF(i + 0.5 + getKeyOffset(),
-                        cents(mKeyboard[i].getRecordedFrequency() /
-                              mPiano.getEqualTempFrequency(i, 0, fA4)));
+      double fRec = mKeyboard[i].getRecordedFrequency();
+      if (fRec > 0 && fA4 > 0) {
+        points << QPointF(i + 0.5 + getKeyOffset(),
+                          cents(fRec / mPiano.getEqualTempFrequency(i, 0, fA4)));
+      }
     }
-    c->setSamples(points);
   } else if (curve == CURVE_COMPUTED) {
-    c->setStyle(QwtPlotCurve::NoCurve);
-    c->setSymbol(new QwtSymbol(QwtSymbol::HLine, QBrush(), QPen(Qt::blue, 2),
-                               QSize(mPlot->currentTickDistanceInPixel(), 1)));
-
-    QPolygonF points;
+    color = QColor(80, 170, 255);
     for (int i = 0; i < mKeyboard.getNumberOfKeys(); ++i) {
-      points << QPointF(i + 0.5 + getKeyOffset(),
-                        cents(mKeyboard[i].getComputedFrequency() /
-                              mPiano.getDefiningTempFrequency(i, 0, 440)));
+      double fComp = mKeyboard[i].getComputedFrequency();
+      if (fComp > 0) {
+        points << QPointF(i + 0.5 + getKeyOffset(),
+                          cents(fComp / mPiano.getDefiningTempFrequency(i, 0, 440)));
+      }
     }
-    c->setSamples(points);
   } else if (curve == CURVE_TUNED) {
-    c->setStyle(QwtPlotCurve::NoCurve);
-    c->setSymbol(new QwtSymbol(QwtSymbol::HLine, QBrush(), QPen(Qt::green, 2),
-                               QSize(mPlot->currentTickDistanceInPixel(), 1)));
-
-    QPolygonF points;
+    color = QColor(110, 235, 130);
     for (int i = 0; i < mKeyboard.getNumberOfKeys(); ++i) {
-      points << QPointF(i + 0.5 + getKeyOffset(),
-                        cents(mKeyboard[i].getTunedFrequency() /
-                              mPiano.getEqualTempFrequency(i)));
+      double fTuned = mKeyboard[i].getTunedFrequency();
+      if (fTuned > 0) {
+        points << QPointF(i + 0.5 + getKeyOffset(),
+                          cents(fTuned / mPiano.getEqualTempFrequency(i)));
+      }
     }
-    c->setSamples(points);
   }
 
-  c->attach(mPlot);
-  c->hide();
+  mCurveIds[curve] = mPlot->addCurve(points, color);
 }
 
 void PlotsDialog::plotToolButtonToggled(bool b) {
@@ -295,22 +204,20 @@ void PlotsDialog::plotToolButtonToggled(bool b) {
   EptAssert(tb, "ToolButton has to be PlotToolButton type");
 
   const Curves curve = tb->getCurve();
+  mPlot->setCurveVisible(mCurveIds[curve], b);
 
   if (b) {
-    mCurves[curve]->show();
     if (curve == CURVE_INHARMONICITY) {
       mPlotToolButtons[CURVE_RECORDED]->setChecked(false);
       mPlotToolButtons[CURVE_COMPUTED]->setChecked(false);
       mPlotToolButtons[CURVE_TUNED]->setChecked(false);
-      mPlot->setAxisTitle(QwtPlot::yLeft, tr("Inharmonicity"));
-      mPlot->setAxisScaleEngine(QwtPlot::yLeft, new QwtLogScaleEngine);
+      mPlot->setYAxisTitle(tr("Inharmonicity"));
+      mPlot->setLogY(true);
     } else {
       mPlotToolButtons[CURVE_INHARMONICITY]->setChecked(false);
-      mPlot->setAxisTitle(QwtPlot::yLeft, tr("Frequency deviation [cent]"));
-      mPlot->setAxisScaleEngine(QwtPlot::yLeft, new QwtLinearScaleEngine);
+      mPlot->setYAxisTitle(tr("Frequency deviation [cent]"));
+      mPlot->setLogY(false);
     }
-  } else {
-    mCurves[curve]->hide();
   }
   mPlot->replot();
 }

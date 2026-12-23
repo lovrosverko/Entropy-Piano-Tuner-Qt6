@@ -51,7 +51,9 @@
 #include <QDir>
 #include <QLibraryInfo>
 #include <QMessageBox>
+#include <QPalette>
 #include <QStandardPaths>
+#include <QStyleFactory>
 #include <QTranslator>
 #include <qdebug.h>
 
@@ -80,6 +82,47 @@ int main(int argc, char *argv[]) {
 
   // create our application object
   TunerApplication a(argc, argv);
+
+  // Apply Dark Mode & high-contrast theme for low-glare piano stand visibility
+  a.setStyle(QStyleFactory::create("Fusion"));
+  QPalette darkPalette;
+  darkPalette.setColor(QPalette::Window, QColor(24, 27, 34));
+  darkPalette.setColor(QPalette::WindowText, QColor(235, 240, 248));
+  darkPalette.setColor(QPalette::Base, QColor(18, 21, 27));
+  darkPalette.setColor(QPalette::AlternateBase, QColor(30, 34, 44));
+  darkPalette.setColor(QPalette::ToolTipBase, QColor(32, 36, 46));
+  darkPalette.setColor(QPalette::ToolTipText, QColor(235, 240, 248));
+  darkPalette.setColor(QPalette::Text, QColor(235, 240, 248));
+  darkPalette.setColor(QPalette::Button, QColor(36, 41, 52));
+  darkPalette.setColor(QPalette::ButtonText, QColor(235, 240, 248));
+  darkPalette.setColor(QPalette::BrightText, QColor(255, 110, 110));
+  darkPalette.setColor(QPalette::Link, QColor(88, 175, 255));
+  darkPalette.setColor(QPalette::Highlight, QColor(52, 130, 220));
+  darkPalette.setColor(QPalette::HighlightedText, QColor(255, 255, 255));
+  darkPalette.setColor(QPalette::Disabled, QPalette::Text, QColor(120, 128, 142));
+  darkPalette.setColor(QPalette::Disabled, QPalette::ButtonText, QColor(120, 128, 142));
+  a.setPalette(darkPalette);
+  a.setStyleSheet(
+      "QMainWindow, QDialog { background-color: #181b22; color: #ebf0f8; }"
+      "QToolBar { background-color: #1f242e; border-bottom: 1px solid #2f3646; spacing: 4px; }"
+      "QToolButton { background-color: transparent; color: #ebf0f8; border-radius: 4px; padding: 3px; }"
+      "QToolButton:hover { background-color: #2c3342; }"
+      "QToolButton:checked { background-color: #2b5b9e; border: 1px solid #4e8fe0; }"
+      "QGroupBox { border: 1px solid #353d4f; border-radius: 6px; margin-top: 10px; font-weight: bold; color: #dce4f2; }"
+      "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }"
+      "QStatusBar { background-color: #14171d; color: #cfd8e8; border-top: 1px solid #2b3240; }"
+      "QMenuBar { background-color: #1c2029; color: #ebf0f8; }"
+      "QMenuBar::item:selected { background-color: #2f384a; }"
+      "QMenu { background-color: #202530; color: #ebf0f8; border: 1px solid #384152; }"
+      "QMenu::item:selected { background-color: #3478c6; }"
+      "QPushButton { background-color: #2a3140; color: #ebf0f8; border: 1px solid #414b60; border-radius: 4px; padding: 5px 12px; }"
+      "QPushButton:hover { background-color: #353e52; }"
+      "QPushButton:pressed { background-color: #222836; }"
+      "QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QPlainTextEdit { background-color: #13161c; color: #ebf0f8; border: 1px solid #3b4458; border-radius: 3px; padding: 3px; }"
+      "QCheckBox { color: #ebf0f8; spacing: 6px; }"
+      "QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid #55627c; border-radius: 3px; background-color: #161a22; }"
+      "QCheckBox::indicator:checked { background-color: #2ecc71; border-color: #2ecc71; }"
+      "QGraphicsView { background-color: #14171f; border: 1px solid #2f3646; }");
 
   // setup platformtools
 

@@ -247,10 +247,10 @@ defineReplace(depends_winrtbridge) {
 
 defineReplace(depends_qtmidi) {
     INCLUDEPATH += $$EPT_ROOT_DIR/qtmidi
-    LIBS += -L$$EPT_ROOT_DIR/qtmidi/qtmidi/lib -lqtmidi
-    win32:LIBS += -lwinmm
+    HEADERS += $$EPT_ROOT_DIR/qtmidi/QtMidi/qmidiautoconnector.h \
+               $$EPT_ROOT_DIR/qtmidi/QtMidi/qmidisystemnotifier.h
     export(INCLUDEPATH)
-    export(LIBS)
+    export(HEADERS)
     return(true)
 }
 

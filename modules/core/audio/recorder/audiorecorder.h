@@ -61,6 +61,16 @@ public:
     Stroboscope *getStroboscope() {return &mStroboscope;}
     void setStandby (bool flag) { mStandby = flag; }
     void setWaitingFlag (bool flag) { mWaiting = flag; }
+
+    // High-resolution normalized [-1, 1] PCM push (used by 24-bit/Float Qt audio)
+    void pushRawData (const PacketType &data);
+
+    // Adaptive Noise Gate controls
+    void setNoiseGateEnabled(bool enabled) { mNoiseGateEnabled = enabled; }
+    bool isNoiseGateEnabled() const { return mNoiseGateEnabled; }
+    void setNoiseGateMargin(double margin) { mNoiseGateMargin = margin; }
+    double getNoiseFloorRms() const { return mNoiseFloorRms; }
+    bool isNoiseGateOpen() const { return mNoiseGateOpen; }
 private:
 
     virtual int64_t read(char *, int64_t) override final {return 0;}
@@ -68,13 +78,6 @@ private:
 
 
     void setMuted(bool muted);              // Mute the input device
-
-
-
-
-
-    // The implementation calls the following functions:
-    void pushRawData (const PacketType &data);
 
 private:
     bool   mMuted;              ///< Is the input device muted
@@ -90,6 +93,11 @@ private:
     bool   mWaiting;            ///< Wait for the data analysis to be completed
     bool   mStandby;            ///< Standby flag
     int    mPacketCounter;      ///< Counter for the number of packages
+    bool   mNoiseGateEnabled;   ///< Adaptive noise gate enabled flag
+    bool   mNoiseGateOpen;      ///< Current noise gate state (hysteresis)
+    double mNoiseFloorRms;      ///< Adaptive ambient room noise floor (RMS)
+    double mNoiseGateMargin;    ///< Multiplier above ambient floor to open gate
+    double mMinNoiseGateRms;    ///< Minimum absolute RMS floor to prevent false triggers
 
     std::map <int,double> mIntensityHistogram;      ///< Histogram of intensities
 

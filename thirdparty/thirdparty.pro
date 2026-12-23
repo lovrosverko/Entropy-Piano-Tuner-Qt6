@@ -21,10 +21,10 @@ libuv {
     }
 }
 
-!contains(EPT_THIRDPARTY_CONFIG, system_qwt):SUBDIRS += qwt-lib
+# qwt-lib removed: replaced with native Qt6 QPainter plot widget
 
 winrtbridge {
     SUBDIRS += winrtbridge
 }
 
-SUBDIRS += tp3log
+SUBDIRS += tp3log/tp3log

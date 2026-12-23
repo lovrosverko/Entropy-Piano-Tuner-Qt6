@@ -25,6 +25,7 @@
 *.mobileprovision
 
 # generated files
+build/
 dependencies/
 bin/
 deploy/
@@ -36,11 +37,13 @@ Makefile*
 release/
 debug/
 *.pdf
+!docs/Entropy_Piano_Tuner_Upute.pdf
 docs/doxy*
 docs/html*
 docs/latex*
 *.autosave
 log/
+!app/dialogs/log/
 publish/
 .publish*
 .directory
@@ -68,5 +71,6 @@ qrc_*.cpp
 *.zip
 *.7z
 /docs/*
+!/docs/Entropy_Piano_Tuner_Upute.pdf
 /platforms/android/gradle.properties
 /platforms/android/local.properties

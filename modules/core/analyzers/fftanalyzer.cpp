@@ -99,11 +99,44 @@ std::pair<FFTAnalyzerErrorTypes, std::shared_ptr<Key> > FFTAnalyzer::analyse (
         else return 0;
     };
 
-    // First frequency estimate without inharmonicity
-    double factor = pow(2.0,octaves(finalKey, piano->getKeyboard().getKeyNumberOfA4()));
-    double f1 = factor * estimateFrequency(finalKey, piano->getConcertPitch(), piano->getKeyboard().getKeyNumberOfA4());
-    int m = Key::FrequencyToIndex(f1);
-    double f = Key::IndexToFrequency(locatePeak(spectrum,m,40)) / factor;
+    // First frequency estimate without inharmonicity.
+    // For extreme bass (A0-C2, distance >= 33 from A4), combine lower harmonics
+    // (partials 2..5) for a much more stable estimate on quiet/deep strings.
+    const int keyNumberOfA = piano->getKeyboard().getKeyNumberOfA4();
+    const int distanceFromA4 = keyNumberOfA - finalKey;
+    double factor = pow(2.0, octaves(finalKey, keyNumberOfA));
+    double fEst = estimateFrequency(finalKey, piano->getConcertPitch(), keyNumberOfA);
+    double f = 0.0;
+
+    if (distanceFromA4 >= 33) {
+        const double expectedB = piano->getExpectedInharmonicity(fEst);
+        double weightedSum = 0.0;
+        double weightTotal = 0.0;
+        const int bassPartials[4] = {2, 3, 4, 5};
+        const double bassWeights[4] = {1.0, 1.1, 1.0, 0.85};
+        for (int idx = 0; idx < 4; ++idx) {
+            const int n = bassPartials[idx];
+            const double inharm = std::sqrt((1.0 + expectedB * n * n) / (1.0 + expectedB));
+            const double fn = fEst * n * inharm;
+            const int mn = Key::FrequencyToIndex(fn);
+            const int peakIdx = locatePeak(spectrum, mn, 45);
+            if (peakIdx > 0 && spectrum[peakIdx] > 0.0) {
+                const double candidateF1 = Key::IndexToFrequency(peakIdx) / (n * inharm);
+                const double w = bassWeights[idx] * spectrum[peakIdx];
+                weightedSum += candidateF1 * w;
+                weightTotal += w;
+            }
+        }
+        if (weightTotal > 0.0) {
+            f = weightedSum / weightTotal;
+        }
+    }
+
+    if (f <= 20.0) {
+        double f1 = factor * fEst;
+        int m = Key::FrequencyToIndex(f1);
+        f = Key::IndexToFrequency(locatePeak(spectrum, m, 40)) / factor;
+    }
 
     LogV("FFTAnalyzer: Estimated frequency f = %f, key = %d", f, finalKey);
 
@@ -207,25 +240,46 @@ FrequencyDetectionResult FFTAnalyzer::detectFrequencyOfKnownKey (
     TuningDeviationCurveType out(searchSize), zoomedPeak (searchSize);
 
 
-    // First method: Simply magnify the lowest peak
+    // First method: Magnify the lowest peak (with multi-harmonic boost for A0-C2 bass)
     if (not key.isRecorded())
     {
         double maximum = 0;
-        double middle = centerFrequency;
-        if (piano->getKeyboard().getKeyNumberOfA4()-keyIndex > 24)
-        {
-            double B = piano->getExpectedInharmonicity(centerFrequency);
-            middle *= 2 * sqrt((1+4*B)/(1+B));
-        }
+        const int distFromA4 = piano->getKeyboard().getKeyNumberOfA4() - keyIndex;
+        const double B = piano->getExpectedInharmonicity(centerFrequency);
 
-        for (int i=0; i<searchSize; ++i)
-        {
-            int m = Key::FrequencyToRealIndex(middle) - searchSize/2 + i;
-            if (m>0 and m<static_cast<int>(spectrum.size()))
+        if (distFromA4 >= 33) {
+            // Extreme bass (A0-C2): fuse partials 2, 3, 4 for stable deep-note tracking
+            const int partials[3] = {2, 3, 4};
+            const double weights[3] = {1.0, 0.85, 0.7};
+            for (int i = 0; i < searchSize; ++i) {
+                double combined = 0.0;
+                for (int pIdx = 0; pIdx < 3; ++pIdx) {
+                    const int n = partials[pIdx];
+                    const double middle = centerFrequency * n * std::sqrt((1.0 + B * n * n) / (1.0 + B));
+                    const int m = Key::FrequencyToRealIndex(middle) - searchSize / 2 + i;
+                    if (m > 0 && m < static_cast<int>(spectrum.size())) {
+                        combined += weights[pIdx] * spectrum[m] * spectrum[m];
+                    }
+                }
+                if (combined > maximum) maximum = combined;
+                zoomedPeak[i] = combined;
+            }
+        } else {
+            double middle = centerFrequency;
+            if (distFromA4 > 24)
             {
-                double value = spectrum[m] * spectrum[m];
-                if (value > maximum) maximum = value;
-                zoomedPeak[i] = value;
+                middle *= 2 * sqrt((1+4*B)/(1+B));
+            }
+
+            for (int i=0; i<searchSize; ++i)
+            {
+                int m = Key::FrequencyToRealIndex(middle) - searchSize/2 + i;
+                if (m>0 and m<static_cast<int>(spectrum.size()))
+                {
+                    double value = spectrum[m] * spectrum[m];
+                    if (value > maximum) maximum = value;
+                    zoomedPeak[i] = value;
+                }
             }
         }
         if (maximum < 1E-15)
@@ -685,6 +739,17 @@ FFTAnalyzer::PeakListType FFTAnalyzer::identifyPeaks (FFTDataPointer fftData,
     auto InharmonicPartial = [] (double f, int n, double B) { return f*n*sqrt((1+B*n*n)/(1+B)); };
 
     PeakListType peaks;
+    double maxPeakAmp = 0.0;
+    struct CandidatePeak {
+        int n;
+        double fn;
+        double fc;
+        double amp;
+        double prominence;
+    };
+    std::vector<CandidatePeak> candidates;
+    candidates.reserve(static_cast<size_t>(N));
+
     for (int n=1; n<=N; ++n)
     {
         // Compute the frequency where the peak should be
@@ -696,11 +761,39 @@ FFTAnalyzer::PeakListType FFTAnalyzer::identifyPeaks (FFTDataPointer fftData,
         // If succesful refine the search by looking for the maximum in the original FFT
         if (m>0)
         {
-            double f = Key::IndexToFrequency(m);
-            double fc = findAccuratePeakFrequency(fftData, f);
-            // Append the refined value to the list of peaks
-            peaks[fc]=spectrum[m];
+            // Estimate local spectral background (bins 12..30 cents away on both sides)
+            // to compute peak prominence and suppress sympathetic string bleed.
+            double bgSum = 0.0;
+            int bgCount = 0;
+            for (int d = 12; d <= 30; ++d) {
+                if (m - d >= 0) { bgSum += spectrum[m - d]; ++bgCount; }
+                if (m + d < static_cast<int>(spectrum.size())) { bgSum += spectrum[m + d]; ++bgCount; }
+            }
+            const double localBg = (bgCount > 0) ? (bgSum / bgCount) : 0.0;
+            const double amp = spectrum[m];
+            const double prominence = (localBg > 1e-12) ? (amp / localBg) : 100.0;
+
+            double fPeak = Key::IndexToFrequency(m);
+            double fc = findAccuratePeakFrequency(fftData, fPeak);
+            if (amp > maxPeakAmp) maxPeakAmp = amp;
+            candidates.push_back({n, fn, fc, amp, prominence});
         }
+    }
+
+    // Filter out weak secondary sympathetic resonances (neighboring octaves/fifths)
+    for (const auto &c : candidates) {
+        const double centsErr = std::abs(1200.0 * std::log2(std::max(1e-9, c.fc) / std::max(1e-9, c.fn)));
+        const bool isWeak = (maxPeakAmp > 0.0) && (c.amp < 0.025 * maxPeakAmp);
+        const bool isLowProminence = (c.prominence < 1.8);
+        // Reject weak, low-prominence peaks or weak peaks drifting > 12 cents from expected partial
+        if (isWeak && (isLowProminence || centsErr > 12.0)) {
+            continue;
+        }
+        // Also reject very low prominence spurious peaks on higher partials
+        if (c.n > 2 && c.prominence < 1.35 && centsErr > 8.0) {
+            continue;
+        }
+        peaks[c.fc] = c.amp;
     }
     return peaks;
 }
