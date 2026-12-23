@@ -74,5 +74,7 @@ qrc_*.cpp
 /docs/*
 !/docs/Entropy_Piano_Tuner_Upute.pdf
 !/docs/Entropy_Piano_Tuner_User_Guide.pdf
+!/docs/screenshots/
+!/docs/screenshots/*.png
 /platforms/android/gradle.properties
 /platforms/android/local.properties
